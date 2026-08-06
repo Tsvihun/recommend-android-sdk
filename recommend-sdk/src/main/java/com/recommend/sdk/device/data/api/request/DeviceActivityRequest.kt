@@ -14,7 +14,8 @@ data class DeviceActivityRequest(
     @SerializedName("device_time") val deviceTime: DeviceTime,
     @SerializedName("event_time") val eventTime: Long,
     val metrics: Metrics?,
-    val activity: List<ActivityRequest>
+    val activity: List<ActivityRequest>,
+    @SerializedName("event_data") val eventData: Any? = null
 ) {
     data class ActivityRequest(
         val type: String,

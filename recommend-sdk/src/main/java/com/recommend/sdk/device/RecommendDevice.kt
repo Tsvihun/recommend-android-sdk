@@ -147,14 +147,36 @@ class RecommendDevice(
         trackActivities(
             recommend.config.environment,
             listOf(activity),
-            metrics
+            metrics,
+            null
+        )
+    }
+
+    /**
+     * Track device activity with additional top-level event data.
+     *
+     * @param activity Activity
+     * @param metrics Metrics
+     * @param eventData Additional event context
+     */
+    fun trackActivity(
+        activity: BaseActivity,
+        metrics: Metrics?,
+        eventData: Any?
+    ) {
+        trackActivities(
+            recommend.config.environment,
+            listOf(activity),
+            metrics,
+            eventData
         )
     }
 
     private fun trackActivities(
         activityEnvironment: Environment,
         activities: List<BaseActivity>,
-        metrics: Metrics? = null
+        metrics: Metrics? = null,
+        eventData: Any? = null
     ) {
         val activityRequests = mutableListOf<DeviceActivityRequest.ActivityRequest>()
         activities.forEach {
@@ -189,7 +211,8 @@ class RecommendDevice(
                                 DateTimeHelper.getDeviceTime(),
                                 DateTimeHelper.getCurrentTime(),
                                 finalMetrics,
-                                activityRequests
+                                activityRequests,
+                                eventData
                             )
                         )
                     ),
