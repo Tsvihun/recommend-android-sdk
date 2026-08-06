@@ -11,7 +11,7 @@ class RecommendDeviceHelper {
     companion object {
         fun getCurrentApplicationVersionName(context: Context): String {
             return try {
-                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
             } catch (e: PackageManager.NameNotFoundException) {
                 ""
             }
