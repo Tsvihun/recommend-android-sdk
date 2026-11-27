@@ -1,5 +1,6 @@
 plugins {
     id 'com.android.library'
+    id 'maven-publish'
     id 'kotlin-android'
     id 'kotlin-kapt'
     id 'org.jetbrains.kotlin.android'
@@ -16,6 +17,12 @@ allprojects {
 android {
     compileSdkVersion 35
     namespace 'com.recommend.sdk'
+
+    publishing {
+        singleVariant('release') {
+            withSourcesJar()
+        }
+    }
 
     testOptions {
         unitTests {
@@ -46,6 +53,21 @@ android {
     }
     kotlinOptions {
         jvmTarget = '1.8'
+    }
+}
+
+afterEvaluate {
+    publishing {
+        publications {
+            release(MavenPublication) {
+                from components.release
+                groupId = providers.gradleProperty('group').getOrElse('com.github.Tsvihun')
+                artifactId = 'recommend-android-sdk'
+                version = providers.gradleProperty('version')
+                    .orElse(providers.environmentVariable('VERSION'))
+                    .getOrElse('0.0.0-SNAPSHOT')
+            }
+        }
     }
 }
 

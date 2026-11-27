@@ -9,12 +9,16 @@ import com.recommend.sdk.core.util.RecommendLogger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.lang.RuntimeException
 import java.lang.Thread.sleep
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import retrofit2.Call
+import retrofit2.Callback
 
 @RunWith(RobolectricTestRunner::class)
 class RequestManagerTest {
@@ -112,6 +116,77 @@ class RequestManagerTest {
         requestManager.executeRequest(task)
 
         assertEquals(future.get(), errorMessage)
+    }
+
+    @Test
+    fun `a failed out of turn request cannot start a queued request`() {
+        val response = TestResponse(true, "success")
+        val firstStarted = CompletableFuture<Unit>()
+        val allowFirstToFinish = CompletableFuture<Unit>()
+        val failureReported = CompletableFuture<Throwable>()
+        val nextCalled = CompletableFuture<TestResponse>()
+        val failure = IllegalStateException("transport failed")
+
+        val first = TestCall(
+            {
+                firstStarted.complete(Unit)
+                allowFirstToFinish.get(5, TimeUnit.SECONDS)
+                response
+            },
+            response
+        )
+        val queued = TestCall(
+            {
+                nextCalled.complete(response)
+                response
+            },
+            response
+        )
+        val parallel = object : Call<TestResponse> by TestCall({ response }, response) {
+            override fun enqueue(callback: Callback<TestResponse>) {
+                callback.onFailure(this, failure)
+            }
+        }
+
+        try {
+            requestManager.executeRequest(RequestTask(first))
+            firstStarted.get(5, TimeUnit.SECONDS)
+            requestManager.executeRequest(RequestTask(queued))
+            requestManager.executeRequest(RequestTask(
+                parallel,
+                DataListener({ _, _ -> }, { error, _ -> failureReported.complete(error) }),
+                inTurn = false
+            ))
+
+            assertEquals(failure, failureReported.get(5, TimeUnit.SECONDS))
+            assertFalse(queued.isExecuted)
+        } finally {
+            allowFirstToFinish.complete(Unit)
+        }
+        assertEquals(response, nextCalled.get(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `a throwing listener cannot leave queued requests blocked`() {
+        val response = TestResponse(true, "success")
+        val allowFirstToFinish = CompletableFuture<Unit>()
+        val nextCompleted = CompletableFuture<TestResponse?>()
+
+        val first = TestCall(
+            {
+                allowFirstToFinish.get(5, TimeUnit.SECONDS)
+                response
+            },
+            response
+        )
+        val next = TestCall({ response }, response)
+        try {
+            requestManager.executeRequest(RequestTask(first, DataListener({ _, _ -> error("listener failed") })))
+            requestManager.executeRequest(RequestTask(next, DataListener({ result, _ -> nextCompleted.complete(result) })))
+        } finally {
+            allowFirstToFinish.complete(Unit)
+        }
+        assertEquals(response, nextCompleted.get(5, TimeUnit.SECONDS))
     }
 
     @ExperimentalCoroutinesApi

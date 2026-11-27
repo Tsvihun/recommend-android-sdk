@@ -1,6 +1,9 @@
 package com.recommend.sdk.core.util
 
 import android.util.Log
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.recommend.sdk.core.data.ApiTask
 import com.recommend.sdk.core.data.RequestTask
 import com.recommend.sdk.core.data.model.CurrentState
@@ -13,6 +16,7 @@ class RecommendLogger {
 
     companion object {
         const val LOG_TAG = "RECOMMEND_SDK"
+        private val activityLogFormatter = GsonBuilder().serializeNulls().disableHtmlEscaping().setPrettyPrinting().create()
     }
 
     fun addLoggingBehavior(behavior: LoggingBehavior) {
@@ -78,6 +82,28 @@ class RecommendLogger {
     fun logDeviceActivity(activity: BaseActivity) {
         if (LoggingBehavior.DEVICE_ACTIVITY in loggingBehavior) {
             Log.d(LOG_TAG, "SEND RECOMMEND DEVICE ACTIVITY\nTYPE: ${activity.getType()}\nACTIVITY MODEL: $activity")
+        }
+    }
+
+    internal fun logActivityResult(task: RequestTask<*>, error: String?) {
+        if (LoggingBehavior.DEVICE_ACTIVITY !in loggingBehavior) return
+
+        val payload = runCatching {
+            val buffer = Buffer()
+            task.call.request().body()?.writeTo(buffer)
+            val body = JsonParser.parseString(buffer.readUtf8()).asJsonObject
+            val activityPayload = JsonObject().apply {
+                add("activity", body.get("activity"))
+                body.get("event_data")?.let { add("event_data", it) }
+            }
+            activityLogFormatter.toJson(activityPayload)
+        }.getOrDefault("unavailable")
+
+        // The Throwable overload lets logcat split long payloads at line breaks.
+        if (error == null) {
+            Log.d(LOG_TAG, "Event logged. payload=$payload", null)
+        } else {
+            Log.w(LOG_TAG, "Event failed. error=$error payload=$payload", null)
         }
     }
 

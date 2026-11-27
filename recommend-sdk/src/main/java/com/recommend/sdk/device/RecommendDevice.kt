@@ -1,7 +1,6 @@
 package com.recommend.sdk.device
 
 import android.os.Build
-import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -9,6 +8,7 @@ import com.recommend.sdk.Recommend
 import com.recommend.sdk.core.data.ApiTask
 import com.recommend.sdk.core.data.RequestTask
 import com.recommend.sdk.core.data.api.ApiServiceBuilder
+import com.recommend.sdk.core.data.listener.DataListener
 import com.recommend.sdk.core.data.model.Environment
 import com.recommend.sdk.core.data.model.Metrics
 import com.recommend.sdk.core.data.util.ApiHelper
@@ -16,6 +16,7 @@ import com.recommend.sdk.core.util.DateTimeHelper
 import com.recommend.sdk.device.data.api.ApiDeviceService
 import com.recommend.sdk.device.data.api.request.DeviceActivityRequest
 import com.recommend.sdk.device.data.api.response.DeviceActivityErrorResponse
+import com.recommend.sdk.device.data.api.response.DeviceActivityResponse
 import com.recommend.sdk.device.data.model.activity.*
 import com.recommend.sdk.device.data.model.activity.data.*
 import com.recommend.sdk.device.util.RecommendDeviceHelper
@@ -179,16 +180,10 @@ class RecommendDevice(
         metrics: Metrics? = null,
         eventData: Any? = null
     ) {
-        Log.d("MESSAGE::: ", activities.toString())
-        val activityRequests = mutableListOf<DeviceActivityRequest.ActivityRequest>()
-        activities.forEach {
-            recommend.getLogger().logDeviceActivity(it)
-            activityRequests.add(
-                DeviceActivityRequest.ActivityRequest(
-                    it.getType(),
-                    it.getData()
-                )
-            )
+        val logger = recommend.getLogger()
+        val activityRequests = activities.map {
+            logger.logDeviceActivity(it)
+            DeviceActivityRequest.ActivityRequest(it.getType(), it.getData())
         }
 
         val defaultMetrics = recommend.config.defaultMetrics
@@ -199,27 +194,35 @@ class RecommendDevice(
         }
 
         scope.launch {
+            val request = DeviceActivityRequest(
+                customerIdHash = activityEnvironment.customerIdHash,
+                store = activityEnvironment.store,
+                currency = activityEnvironment.currency,
+                environment = activityEnvironment.environment,
+                priceList = activityEnvironment.priceList?.code,
+                deviceTime = DateTimeHelper.getDeviceTime(),
+                eventTime = DateTimeHelper.getCurrentTime(),
+                metrics = finalMetrics,
+                activity = activityRequests,
+                eventData = eventData
+            )
+            val deviceId = recommend.currentStateManager.getCurrentState().deviceId
+            val call = apiContactService.trackActivity(deviceId, request)
+            val listener = DataListener<DeviceActivityResponse>(
+                successCallback = { response, task ->
+                    val error = when {
+                        response == null -> "Empty response"
+                        !response.success -> "Recommend rejected the activity"
+                        else -> null
+                    }
+                    logger.logActivityResult(task, error)
+                },
+                errorCallback = { error, task ->
+                    logger.logActivityResult(task, error.message ?: error.javaClass.simpleName)
+                }
+            )
             recommend.getApiManager().processTask(
-                ApiTask(
-                    RequestTask(
-                        apiContactService.trackActivity(
-                            recommend.currentStateManager.getCurrentState().deviceId,
-                            DeviceActivityRequest(
-                                activityEnvironment.customerIdHash,
-                                activityEnvironment.store,
-                                activityEnvironment.currency,
-                                activityEnvironment.environment,
-                                activityEnvironment.priceList?.code,
-                                DateTimeHelper.getDeviceTime(),
-                                DateTimeHelper.getCurrentTime(),
-                                finalMetrics,
-                                activityRequests,
-                                eventData
-                            )
-                        )
-                    ),
-                    apiErrorResponseType = DeviceActivityErrorResponse::class.java
-                )
+                ApiTask(RequestTask(call, listener), apiErrorResponseType = DeviceActivityErrorResponse::class.java)
             )
         }
     }
